@@ -598,6 +598,7 @@ static bool m_ctrl_lock, m_maria_flag, m_bios_on;
 static uint8_t m_ctrl_reg;
 static bool m_p1_one_button = true, m_p2_one_button = true;
 static void map_cart(void);
+static void map_bank(int bank);
 
 static uint8_t tia_r(int offset) {
     const uint8_t b = a78_in.buttons;
@@ -660,8 +661,28 @@ static sched_time_t from_ticks_abs(uint64_t ticks) {   // attotime::from_ticks(t
     const uint64_t secs = ticks / CPU_HZ, rem = ticks % CPU_HZ;
     return ((sched_time_t)secs - (sched_time_t)sched_epoch()) * SCHED_SEC + (sched_time_t)rem * CPU_AS;
 }
-static int64_t ticks_of(sched_time_t t) {             // attotime::as_ticks of a time under a second
-    return (int64_t)sched_ticks(t, CPU_HZ) - (int64_t)sched_ticks(0, CPU_HZ);
+// attotime::as_ticks(clock) of a time under a second, floor(t * CPU_HZ / 1e18),
+// without a 64-bit division (the M33 has none, and games read the timer in a
+// loop): a guess from t's top bits, put right by comparing t * CPU_HZ with
+// guess * 1e18 exactly, in 32-bit pieces
+#define TICK_INV ((uint64_t)(1ull << 63) / (uint64_t)CPU_AS)     // about 2^63 / CPU_AS
+#define E18_HI (1000000000000000000ull >> 32)
+#define E18_LO (1000000000000000000ull & 0xffffffffu)
+static inline bool ticks_le(uint64_t g, uint64_t th, uint64_t tl) {    // g * 1e18 <= t * CPU_HZ
+    const uint64_t xl = tl * CPU_HZ, yl = g * E18_LO;
+    const uint64_t xh = th * CPU_HZ + (xl >> 32), yh = g * E18_HI + (yl >> 32);
+    return yh < xh || (yh == xh && (uint32_t)yl <= (uint32_t)xl);
+}
+static int64_t ticks_of(sched_time_t t) {
+    if (t < 0 || t >= SCHED_SEC) return (int64_t)sched_ticks(t, CPU_HZ) - (int64_t)sched_ticks(0, CPU_HZ);
+    const uint64_t th = (uint64_t)t >> 32, tl = (uint64_t)t & 0xffffffffu;
+    uint64_t g = (((uint64_t)t >> 20) * TICK_INV) >> 43;
+    while (g > 0 && !ticks_le(g, th, tl)) g--;
+    while (ticks_le(g + 1, th, tl)) g++;
+#if A78_TRACE
+    if ((int64_t)g != (int64_t)sched_ticks(t, CPU_HZ) - (int64_t)sched_ticks(0, CPU_HZ)) abort();
+#endif
+    return (int64_t)g;
 }
 
 static void riot_update_pb(void) {
@@ -811,37 +832,32 @@ static void cart_wr(uint16_t a, uint8_t d) {
     case A78_TYPE2:
     case A78_TYPE6:
         if (offset >= 0x4000 && offset < 0x8000) {
-            s_bank = d & s_cart.bank_mask;
-            map_cart();
+            map_bank(d & s_cart.bank_mask);
         }
         break;
     case A78_TYPE3:
         if (offset < 0x4000)
             pokey_w((int)(offset & 0x0f), d);
         else if (offset < 0x8000) {
-            s_bank = d & s_cart.bank_mask;
-            map_cart();
+            map_bank(d & s_cart.bank_mask);
         }
         break;
     case A78_TYPEA:
         if (offset >= 0x4000 && offset < 0x8000) {
-            s_bank = (d & s_cart.bank_mask) + 1;
-            map_cart();
+            map_bank((d & s_cart.bank_mask) + 1);
         }
         break;
     case A78_ABSOLUTE:
         if (offset == 0x4000) {
             if (d & 1)
-                s_bank = 0;
+                map_bank(0);
             else if (d & 2)
-                s_bank = 1;
-            map_cart();
+                map_bank(1);
         }
         break;
     case A78_ACTIVISION:
         if (offset >= 0xa000) {
-            s_bank = offset & 7;
-            map_cart();
+            map_bank((int)(offset & 7));
         }
         break;
     default: break;
@@ -902,8 +918,8 @@ static bool cart_writes(uint32_t offset) {      // does write_40xx do anything h
     }
 }
 
-static void map_cart(void) {
-    for (uint32_t p = 0x100; p < 0x400; p++) {
+static void map_cart_pages(uint32_t lo, uint32_t hi) {
+    for (uint32_t p = lo; p < hi; p++) {
         const uint32_t offset = p * 64 - 0x4000;
         if (m_bios_on && p >= 0x300) {      // the BIOS view: ROM, writes go nowhere
             const uint32_t at = p * 64 - 0xc000;
@@ -916,6 +932,18 @@ static void map_cart(void) {
             s_wr[p] = (uint8_t *)s_rd[p];
         else
             s_wr[p] = cart_writes(offset) ? NULL : s_sink;
+    }
+}
+static void map_cart(void) { map_cart_pages(0x100, 0x400); }
+
+// a bank switch: only the pages its bank shows change (and nothing, if it's the same bank)
+static void map_bank(int bank) {
+    if (bank == s_bank) return;
+    s_bank = bank;
+    switch (s_cart.type) {
+    case A78_ABSOLUTE: map_cart_pages(0x100, 0x200); break;     // $4000-$7FFF
+    case A78_ACTIVISION: map_cart_pages(0x280, 0x380); break;   // $A000-$DFFF
+    default: map_cart_pages(0x200, 0x300); break;               // $8000-$BFFF
     }
 }
 

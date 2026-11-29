@@ -204,18 +204,25 @@ b2b_fails() {
 # Each run fails on any rule the models see (test/host/host.c). After a
 # run's folder, add what your plugin's log must show, as grep -E patterns:
 # its note ('note "Saved"'), PSG bytes ('psg 9F'), MIDI ('midi 90 3C').
+# The 7800's own files are in src/; the kit's lib/ parts it uses come in with --src.
+# (Games can't be in the repo: these are its messages with none. A game on a card
+# of your own: PC_CARD=IMAGE PC_OPEN=/A7800/GAME.a78, see docs/testing.md.)
+lib7800="--src ../lib/scalen/scalen.c --src ../lib/arcade/arcscreen.c --src ../lib/arcade/arclist.c"
 if wanted a7800; then
+    # shellcheck disable=SC2086
     PC_END=3000 PC_SCRIPT="500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy= 2400:joy2=left+fire 2600:joy2= 2700:key2=3 2900:key2=" \
-        run a7800 "$kit/src" 'back to the menu'
+        run a7800 "$kit/src" $lib7800 'note "Atari 7800: pick a game"' 'back to the menu'
 fi
 if wanted a7800-usb; then
+    # shellcheck disable=SC2086
     PC_END=4000 PC_SCRIPT="2000:pad=south+l 2100:lstick=1500,-900 2200:rstick=-2048,2047 2400:pad=east+up 3800:snap=usb" \
-        run a7800-usb "$kit/src" 'usb: the port is a host' 'back to the menu'
+        run a7800-usb "$kit/src" $lib7800 'usb: the port is a host' 'back to the menu'
 fi
 if wanted a7800-open; then
     card "MS-DOS FAT32:MBRSPUD:fat32"
+    # shellcheck disable=SC2086
     PC_CARD=$out/card-fat32.cdr PC_OPEN="/A first file.txt" PC_END=2500 \
-        run a7800-open "$kit/src" 'back to the menu'
+        run a7800-open "$kit/src" $lib7800 'note "Atari 7800: not an a78 file"' 'back to the menu'
 fi
 # ---- the examples ----
 # (left out with examples/: tools/new-plugin.py --examples keeps them)
