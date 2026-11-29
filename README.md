@@ -8,8 +8,8 @@ Plays Atari 7800 games on the ColecoVision. Press A on an `.a78` file in the car
 - Left fire button: button 1. Right fire button: button 2. Games with one button take either.
 - Keypad 1 or #: Reset, which starts a game. 2 or \*: Select. 3: Pause.
 - Keypad 5 and 6: the left and right difficulty switches. Both start at A.
-- Controller 2, or a second USB pad: player 2.
-- A USB pad: the d-pad or left stick is the stick, B and A are buttons 1 and 2, + is Reset, - is Select, L or R is Pause.
+- Controller 2, or a second USB pad: player 2, or the second stick in Robotron 2084.
+- A USB pad: the d-pad or left stick is the stick, B and A are buttons 1 and 2, + is Reset, - is Select, L or R is Pause. The right stick is the second stick.
 - RESET, or both fire buttons and \* held for 2 seconds: back to the cart's menu.
 
 ## What it needs
@@ -21,7 +21,7 @@ Plays Atari 7800 games on the ColecoVision. Press A on an `.a78` file in the car
 ## How it differs from a real 7800
 
 - The picture is squeezed from 320 x 224 to 256 x 192, in the ColecoVision's 15 colours, two in each row of 8 pixels.
-- A picture that changes more than the console can take in a frame comes a few times a second instead. The game itself runs at full speed.
+- The picture comes up to 30 times a second, and less often when most of it changes at once, as when a game scrolls. The game itself runs at full speed.
 - The TIA's two voices and the POKEY's four play as the console's three tones and noise, set once a frame. Sampled speech and sounds made by changing the volume quickly don't play.
 - There's no XM module, High Score Cartridge, light gun, paddle or trackball. Carts with a POKEY at $0450 and Versaboard carts don't run.
 
