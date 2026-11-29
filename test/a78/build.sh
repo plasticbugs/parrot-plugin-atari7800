@@ -1,0 +1,9 @@
+#!/bin/sh
+# test/a78/build.sh [OUT] -- the board model for the Mac (test/a78/host.c), /tmp/a78host by default
+set -e
+here=$(cd "$(dirname "$0")/../.." && pwd)
+out=${1:-/tmp/a78host}
+cc -std=c11 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
+    -I"$here/src" -I"$here/lib" -I"$here/tools/mame-compare" \
+    "$here/test/a78/host.c" "$here/src/a78board.c" "$here/src/m6502part.c" "$here/src/a78cart.c" -o "$out"
+echo "$out"

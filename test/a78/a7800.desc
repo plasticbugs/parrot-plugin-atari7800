@@ -1,0 +1,26 @@
+# a7800.desc -- the Atari 7800 (MAME's a7800) against the board model,
+# test/a78/host.c, for tools/mame-compare. The RAM is read through the 6502's
+# space (plain RAM only: the I/O reads would change things).
+system a7800
+magic A7FR
+frames 1800
+pixevery 60
+
+regs "cpu" :maincpu PC:2 A:1 X:1 Y:1 P:1 SP:2
+item "cycles" :maincpu m_totalcycles 0 0 8
+range "zero page" :maincpu program 0x0040 0x00ff
+range "stack" :maincpu program 0x0140 0x01ff
+range "RAM 1800" :maincpu program 0x1800 0x1fff
+range "RAM 2200" :maincpu program 0x2200 0x27ff
+range "RIOT RAM" :maincpu program 0x0480 0x04ff
+item "palette" :maria m_maria_palette 0 31
+item "dll" :maria m_dll 0 0 4
+item "dpp" :maria m_dpp 0 0 2
+item "ctrl" : m_ctrl_reg 0 0
+
+input p1 :JOYSTICKS 0x10 0x20 0x40 0x80
+input p2 :JOYSTICKS 0x01 0x02 0x04 0x08
+input fire :BUTTONS 0x08 0x02 0x04 0x01
+input console :CONSOLE 0x01 0x02 0x08
+
+tap tia :maincpu program 0x0015 0x001a
