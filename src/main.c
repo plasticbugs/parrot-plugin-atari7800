@@ -205,9 +205,18 @@ static void controls(void) {
 static void note_update(uint32_t pictures, uint32_t frames, uint32_t tv, uint32_t us_sum) {
     static char note[33];
     const uint32_t us = frames ? us_sum / frames : 0;
+    // (GCC sees that huge numbers would cut the note short. They don't come here, and the
+    // menu shows only 32 characters of it anyway.)
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+#endif
     snprintf(note, sizeof note, "7800 %lu/s %luL %lu.%lums %lu%%", (unsigned long)pictures,
              (unsigned long)arc_late(&late, cvf_frames(), cvf_waiting()), (unsigned long)(us / 1000),
              (unsigned long)(us / 100 % 10), (unsigned long)(tv ? frames * 100 / tv : 100));
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
     cvf_note(note);
 }
 
