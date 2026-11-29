@@ -41,9 +41,13 @@ parrotcart_frames(atari_7800 CONTROLLER2)   # a whole picture every TV frame: th
 # To add one later, add its word here and its code to src/main.c.
 cvcart_features(atari_7800 PADS CARD)
 
+# 200 MHz (sdk/firmware/revc/sdk/CLOCK.md): the 7800 and its picture need a
+# third more time than 150 gives. -DA7800_CLOCK=150 builds one to compare.
+set(A7800_CLOCK 200 CACHE STRING "the cart's clock for this plugin, 150 or 200 MHz")
+
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
 cvcart_plugin(atari_7800 ID parrotcart.atari7800 NAME "Atari 7800" VERSION 0.1.0 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE A7800.CVP
               HOME /A7800 OPENS .a78 FILE_ICON src/file_icon.txt
-              CLOCK 200)      # sdk/firmware/revc/sdk/CLOCK.md: the 7800 and its picture need a third more time
+              CLOCK ${A7800_CLOCK})

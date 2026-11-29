@@ -401,12 +401,35 @@ static A78_HOT void draw_scanline(void) {
     if (m_dmaon) {
         uint32_t maria_cycles = 16;
         uint16_t dl = m_dl;
-        while ((mem_rd((uint16_t)(dl + 1)) & 0x5f) != 0 && maria_cycles < 426) {
+        for (;;) {
             uint16_t graph_adr;
             int width;
             uint8_t hpos, pal;
             bool ind;
-            if (!(mem_rd((uint16_t)(dl + 1)) & 0x1f)) {      // the extended header
+            const uint8_t *const pg = s_rd[dl >> 6];
+            if (pg && (dl & 63) <= 59) {        // the header in memory: each byte read once
+                const uint8_t *const h = pg + (dl & 63);
+                if ((h[1] & 0x5f) == 0 || maria_cycles >= 426) break;
+                graph_adr = (uint16_t)((h[2] << 8) | h[0]);
+                if (!(h[1] & 0x1f)) {           // the extended header
+                    width = ((h[3] ^ 0xff) & 0x1f) + 1;
+                    hpos = h[4];
+                    pal = h[3] >> 5;
+                    m_write_mode = (h[1] >> 7) & 1;
+                    ind = (h[1] >> 5) & 1;
+                    dl = (uint16_t)(dl + 5);
+                    maria_cycles += 10;
+                } else {
+                    width = ((h[1] ^ 0xff) & 0x1f) + 1;
+                    hpos = h[3];
+                    pal = h[1] >> 5;
+                    ind = false;
+                    dl = (uint16_t)(dl + 4);
+                    maria_cycles += 8;
+                }
+            } else if ((mem_rd((uint16_t)(dl + 1)) & 0x5f) == 0 || maria_cycles >= 426) {
+                break;
+            } else if (!(mem_rd((uint16_t)(dl + 1)) & 0x1f)) {      // the extended header, every read as MAME's
                 graph_adr = (uint16_t)((mem_rd((uint16_t)(dl + 2)) << 8) | mem_rd(dl));
                 width = ((mem_rd((uint16_t)(dl + 3)) ^ 0xff) & 0x1f) + 1;
                 hpos = mem_rd((uint16_t)(dl + 4));
