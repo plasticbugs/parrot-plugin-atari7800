@@ -45,4 +45,5 @@ cvcart_features(atari_7800 PADS CARD)
 # is the release's tag without its v.
 cvcart_plugin(atari_7800 ID parrotcart.atari7800 NAME "Atari 7800" VERSION 0.1.0 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE A7800.CVP
-              HOME /A7800 OPENS .a78 FILE_ICON src/file_icon.txt)
+              HOME /A7800 OPENS .a78 FILE_ICON src/file_icon.txt
+              CLOCK 200)      # sdk/firmware/revc/sdk/CLOCK.md: the 7800 and its picture need a third more time

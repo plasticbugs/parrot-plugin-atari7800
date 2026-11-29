@@ -7,6 +7,8 @@
 //
 //   -nofix      the cart's type from its header only, as MAME reads an .a78 file
 //   -png DIR -pngevery N    the pictures as PNGs, 320 x 224
+//   -drawevery N            Maria's lines made only each Nth frame, as the plugin
+//                           skips them (the frames before the -pixevery pictures)
 //   -cv DIR -cvevery N      the plugin's side too: a list each frame, and what
 //                           the console shows as PNGs, 256 x 192
 //   (no -bios: the plugin's start, the BIOS skipped)
@@ -22,12 +24,18 @@
 #include "sched/sched.h"
 #include "../../src/a78pal.inc"
 
-static FILE *taps;
+static FILE *taps, *trace;
+static uint32_t trace_from, trace_to, trace_frame;
+extern void (*a78_trace)(void);
+static void host_trace(void) {
+    if (trace && trace_frame > trace_from && trace_frame <= trace_to)
+        fprintf(trace, "totalcycles=%08llX A=%02X X=%02X Y=%02X P=%02X SP=%04X %04X:\n", (unsigned long long)sched_total_cycles(0), C.A, C.X, C.Y, C.P, C.SP, C.PPC);
+}
 static uint8_t frame_pix[A78_H][A78_W];
 static bool cv_on;
-static void host_line(int y, const uint8_t *pens) {
-    memcpy(frame_pix[y], pens, A78_W);
-    if (cv_on) a78cv_line(y, pens);
+static void host_line(int y, const uint8_t *cells, const uint8_t *colours, int mode) {
+    a78_line_pens(cells, colours, mode, frame_pix[y]);
+    if (cv_on) a78cv_line(y, cells, colours, mode);
 }
 static uint32_t frames_done;
 
@@ -125,7 +133,7 @@ static void write_png(const char *path, int w, int h, const uint32_t *rgb) {
 int main(int argc, char **argv) {
     const char *cart_path = NULL, *bios_path = NULL, *dump_path = NULL, *pix_path = NULL, *script_path = NULL,
                *taps_path = NULL, *png_dir = NULL, *cv_dir = NULL;
-    int frames = 600, pixevery = 0, pngevery = 0, cvevery = 60;
+    int frames = 600, pixevery = 0, pngevery = 0, cvevery = 60, drawevery = 1;
     int nofix = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -141,8 +149,15 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "-png")) png_dir = v, i++;
         else if (!strcmp(a, "-pngevery")) pngevery = atoi(v), i++;
         else if (!strcmp(a, "-nofix")) nofix = 1;
+        else if (!strcmp(a, "-trace") && i + 3 < argc) {
+            trace_from = (uint32_t)atoi(argv[i + 1]);
+            trace_to = (uint32_t)atoi(argv[i + 2]);
+            trace = fopen(argv[i + 3], "w");
+            i += 3;
+        }
         else if (!strcmp(a, "-cv")) cv_dir = v, i++;
         else if (!strcmp(a, "-cvevery")) cvevery = atoi(v), i++;
+        else if (!strcmp(a, "-drawevery")) drawevery = atoi(v) > 0 ? atoi(v) : 1, i++;
         else { fprintf(stderr, "a78host: what is %s?\n", a); return 2; }
     }
     if (!cart_path) { fprintf(stderr, "a78host: -cart GAME.a78\n"); return 2; }
@@ -181,16 +196,19 @@ int main(int argc, char **argv) {
     cv_on = cv_dir != NULL;
     a78_line = host_line;
     unsigned p1 = 0, p2 = 0, fire = 0, cons = 0;
+    a78_trace = host_trace;
     for (uint32_t f = 1; f <= (uint32_t)frames; f++) {
         frames_done = f - 1;
+        trace_frame = f;
         memcpy(last, rgb, sizeof rgb);
-        a78_draw = true;
+        a78_draw = (f + 1) % (uint32_t)drawevery == 0;     // (the frame before each -pixevery's)
         const bool picture = cv_dir && a78cv_want_picture();
         if (picture) {
             a78cv_begin();
             cv_pictures++;
         }
         a78_frame();
+        if (trace && f >= trace_from && f <= trace_to) fprintf(trace, "-- frame %u\n", f);
         if (cv_dir) {
             const size_t n = a78cv_list(list, cart.pokey);
             cv_bytes += (uint32_t)n;
@@ -248,6 +266,11 @@ int main(int argc, char **argv) {
             mc_entries(dump, &v.dpp, 2, 1);
             mc_u8(dump, v.ctrl_reg);
         }
+    }
+    {
+        extern uint32_t a78_runs, a78_run_cycles;
+        fprintf(stderr, "a78host: %.1f 6502 runs a frame, %.1f cycles a run, %.0f cycles a frame\n", (double)a78_runs / frames,
+                (double)a78_run_cycles / a78_runs, (double)a78_cpu_cycles() / frames);
     }
     if (cv_dir)
         fprintf(stderr, "a78host: %u pictures in %d frames, lists %u bytes on average, the longest %u cycles\n",

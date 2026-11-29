@@ -58,8 +58,12 @@ extern a78_in_t a78_in;
 #define A78_H 224               // lines 27 to 250 (MAME's visible area)
 #define A78_TOP 27
 extern bool a78_draw;           // set before a78_frame(): Maria makes the frame's lines
-// each line Maria makes (y 0-223, in order): 320 of the 7800's colour numbers (MAME's pens)
-extern void (*a78_line)(int y, const uint8_t *pens);
+// each line Maria makes (y 0-223, in order): its line buffer (160 cells of 5
+// bits), Maria's 32 colours as the line has them (colour kill made), and the
+// read mode (0-3, CTRL's low bits: 160A and 160B, -, 320B and 320D, 320A and 320C)
+extern void (*a78_line)(int y, const uint8_t *cells, const uint8_t *colours, int mode);
+// the line's 320 pens from those (the 7800's colour numbers, MAME's picture)
+void a78_line_pens(const uint8_t *cells, const uint8_t *colours, int mode, uint8_t *pens);
 
 // called at lines 0, 64, 128, 192 and 256 when set: the plugin's chance to
 // hand the console its next list in the middle of a long frame

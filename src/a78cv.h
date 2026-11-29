@@ -25,13 +25,14 @@ extern arc_screen_t a78cv_screen;
 void a78cv_init(void);
 // a picture of the next frame, from its lines
 void a78cv_begin(void);
-void a78cv_line(int y, const uint8_t *pens);
+void a78cv_line(int y, const uint8_t *cells, const uint8_t *colours, int mode);     // a78_line
 // text on the screen wanted (rows 0-23, 32 columns, the menu's font: capitals,
 // digits and some signs), for the messages before a game starts
 void a78cv_text(int row, uint8_t colour, const char *s);
 void a78cv_clear(void);
-// before a frame: whether to make a picture of it (the console has had the
-// last one's bytes, or A78CV_SKIP frames have gone by)
+// before a frame: whether to make a picture of it (A78CV_EVERY frames since
+// the last, and the console has had its bytes, or A78CV_SKIP frames have gone by)
+#define A78CV_EVERY 2
 #define A78CV_SKIP 4
 bool a78cv_want_picture(void);
 // the next list for the console, with the sound chips' registers as they are now

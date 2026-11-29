@@ -18,6 +18,7 @@
 //   timer.cpp
 #include "a78board.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "m6502.h"
@@ -32,8 +33,33 @@
 a78_in_t a78_in = {0xFF, 0xF0, 0xFF};
 bool a78_draw;
 void (*a78_poll)(void);
-void (*a78_line)(int y, const uint8_t *pens);
-static uint8_t s_pens[A78_W];
+#if A78_TRACE
+void (*a78_trace)(void);
+#endif
+void (*a78_line)(int y, const uint8_t *cells, const uint8_t *colours, int mode);
+
+void a78_line_pens(const uint8_t *cells, const uint8_t *colours, int mode, uint8_t *pens) {
+    switch (mode) {
+    case 0:
+    case 1:     // 160A, 160B: each cell two pixels
+        for (int i = 0; i < 160; i++) pens[2 * i] = pens[2 * i + 1] = colours[cells[i]];
+        break;
+    case 2:     // 320B, 320D
+        for (int i = 0; i < 160; i++) {
+            const uint8_t p = cells[i];
+            pens[2 * i] = colours[(p & 0x10) | (p & 0x02) | ((p >> 3) & 1)];
+            pens[2 * i + 1] = colours[(p & 0x10) | ((p << 1) & 0x02) | ((p >> 2) & 1)];
+        }
+        break;
+    default:    // 320A, 320C
+        for (int i = 0; i < 160; i++) {
+            const uint8_t p = cells[i];
+            pens[2 * i] = colours[(p & 0x1c) | (p & 0x02)];
+            pens[2 * i + 1] = colours[(p & 0x1c) | ((p << 1) & 0x02)];
+        }
+        break;
+    }
+}
 uint8_t a78_tia[0x20];
 uint8_t a78_pokey[0x10];
 void (*a78_sound_tap)(unsigned reg, unsigned data);
@@ -66,6 +92,7 @@ static uint32_t s_frames;
 static bool s_frame_done;
 static int s_t_scan, s_t_dma, s_t_vbl, s_t_riot;
 static bool s_scan_first;
+static int s_line;                              // vpos() at the last scanline tick: the DMA's line too
 static int s_trigger;                           // the CPU's m_trigger
 static int s_timetrig;
 
@@ -124,7 +151,14 @@ void m6502_reset(void) {
     C.sync = false;
     C.inhibit_interrupts = false;
 }
+#if A78_TRACE
+uint32_t a78_runs, a78_run_cycles;
+#endif
 A78_HOT int m6502_run(int cycles) {
+#if A78_TRACE
+    a78_runs++;
+    a78_run_cycles += (uint32_t)cycles;
+#endif
     C.icount = cycles;
     C.slice = cycles;
     if (C.inst_substate) m6502_partial_run(C.inst_state);
@@ -132,6 +166,9 @@ A78_HOT int m6502_run(int cycles) {
         if (C.inst_state < 0xff00) {
             C.PPC = C.NPC;
             C.inst_state = C.IR;
+#if A78_TRACE
+            if (a78_trace) a78_trace();
+#endif
         }
         RUN_OP(m6502_index(C.inst_state));
     }
@@ -200,10 +237,21 @@ static uint8_t poly17(uint32_t i) {     // (m_poly17[i] >> 8) & 0xff
 #include "sched/sched.c"
 
 // ---- the screen (screen.cpp) ------------------------------------------------------------
+// delta / SCAN_AS without a 64-bit division (the M33 has none): a guess from
+// delta's top bits times 2^71 / SCAN_AS, put right by a step or two
+#define SCAN_INV ((uint64_t)(1ull << 63) / (uint64_t)(SCAN_AS >> 8))   // about 2^71 / SCAN_AS
+static inline int per_scan(int64_t delta) {
+    if (delta < 0 || delta >= (1ll << 54)) return (int)(delta / SCAN_AS);
+    int64_t q = (int64_t)((((uint64_t)delta >> 16) * SCAN_INV) >> 55);
+    int64_t r = delta - q * SCAN_AS;
+    while (r < 0) { q--; r += SCAN_AS; }
+    while (r >= SCAN_AS) { q++; r -= SCAN_AS; }
+    return (int)q;
+}
 static int vpos(void) {
     int64_t delta = sched_now() - s_vblank_start;
     delta += PIXT_AS / 2;
-    return (VIS_END + (int)(delta / SCAN_AS)) % LINES;
+    return (VIS_END + per_scan(delta)) % LINES;
 }
 static sched_time_t time_until_pos(int v) {
     v += LINES - VIS_END;
@@ -285,11 +333,25 @@ static inline bool is_holey(uint16_t addr) {
 }
 
 // write_line_ram: the cells a byte of graphics makes (2 or 4). Not drawing, only the read
-static A78_HOT int write_line_ram(uint16_t addr, uint8_t offset, uint8_t pal) {
-    const uint8_t data = mem_rd(addr);
-    if (!a78_draw) return m_write_mode ? 2 : 4;
-    uint8_t *const lr = m_line_ram[m_active_buffer];
+// the cells a byte of graphics makes (2 or 4) in the line buffer lr from offset:
+// its pixels that aren't 0, or all of them in Kangaroo mode
+static inline __attribute__((always_inline)) int write_cells(uint8_t *lr, uint8_t offset, uint8_t pal, uint8_t data) {
+    const int n = m_write_mode ? 2 : 4;
+    if (data == 0 && !m_kangaroo) return n;                    // all its cells clear: none drawn
     pal = (uint8_t)(pal << 2);
+    if (offset <= 160 - 4 && !m_kangaroo) {                     // the usual: no edge, no Kangaroo mode
+        uint8_t *const o = lr + offset;
+        if (m_write_mode) {
+            if (data & 0xc0) o[0] = (uint8_t)((pal & 0x10) | (data & 0x0c) | (data >> 6));
+            if (data & 0x30) o[1] = (uint8_t)((pal & 0x10) | ((data & 0x03) << 2) | ((data & 0x30) >> 4));
+        } else {
+            if (data & 0xc0) o[0] = (uint8_t)(pal | (data >> 6));
+            if (data & 0x30) o[1] = (uint8_t)(pal | ((data >> 4) & 3));
+            if (data & 0x0c) o[2] = (uint8_t)(pal | ((data >> 2) & 3));
+            if (data & 0x03) o[3] = (uint8_t)(pal | (data & 3));
+        }
+        return n;
+    }
     if (m_write_mode) {
         uint8_t c = (uint8_t)((pal & 0x10) | (data & 0x0c) | (data >> 6));  // P2 D3 D2 D7 D6
         if (((c & 3) || m_kangaroo) && offset < 160) lr[offset] = c;
@@ -305,6 +367,21 @@ static A78_HOT int write_line_ram(uint16_t addr, uint8_t offset, uint8_t pal) {
     return 4;
 }
 
+// write_line_ram: a byte of graphics read and its cells written. Not drawing, only the read
+static int write_line_ram(uint16_t addr, uint8_t offset, uint8_t pal) {
+    const uint8_t data = mem_rd(addr);
+    if (!a78_draw) return m_write_mode ? 2 : 4;
+    return write_cells(m_line_ram[m_active_buffer], offset, pal, data);
+}
+
+// [a, a + n) all memory (no handler, so reading a byte or not changes nothing), not wrapping
+static inline bool mem_span(uint32_t a, uint32_t n) {
+    if (a + n > 0x10000) return false;
+    for (uint32_t p = a >> 6; p <= (a + n - 1) >> 6; p++)
+        if (!s_rd[p]) return false;
+    return true;
+}
+
 static void halt_cpu(int state) {
     if (state)
         spin_until_trigger(TRIGGER_HSYNC);
@@ -312,9 +389,17 @@ static void halt_cpu(int state) {
         cpu_trigger(TRIGGER_HSYNC);
 }
 
+// the line: the scanline tick's, 7 cycles before (vpos() then and now are the same)
+static inline int dma_line(void) {
+#if A78_TRACE
+    if (vpos() != s_line) abort();
+#endif
+    return s_line;
+}
+
 static A78_HOT void draw_scanline(void) {
     if (m_dmaon) {
-        uint64_t maria_cycles = 16;
+        uint32_t maria_cycles = 16;
         uint16_t dl = m_dl;
         while ((mem_rd((uint16_t)(dl + 1)) & 0x5f) != 0 && maria_cycles < 426) {
             uint16_t graph_adr;
@@ -339,6 +424,54 @@ static A78_HOT void draw_scanline(void) {
                 dl = (uint16_t)(dl + 4);
                 maria_cycles += 8;
             }
+            // the graphics: when they're all memory, as MAME does them but without
+            // the reads a frame not drawn doesn't need
+            if (maria_cycles >= 426) continue;
+            const int holey = m_holey;
+            const bool draw = a78_draw;
+            uint8_t *const lr = m_line_ram[m_active_buffer];
+            if (ind) {
+                const uint16_t base = (uint16_t)(m_charbase + (m_offset << 8));    // (m_charbase | c) + (m_offset << 8) less c
+                if (mem_span(graph_adr, (uint32_t)width) && mem_span(base, 256u + m_cwidth)) {
+                    const uint32_t step = m_cwidth ? 9 : 6;
+                    if (!draw && !holey) {
+                        uint32_t n = (426 - maria_cycles + step - 1) / step;
+                        if (n > (uint32_t)width) n = (uint32_t)width;
+                        maria_cycles += step * n;
+                        continue;
+                    }
+                    for (int x = 0; x < width; x++) {
+                        if (maria_cycles >= 426) break;
+                        const uint16_t data_addr = (uint16_t)(base + mem_rd((uint16_t)(graph_adr + x)));
+                        if (holey && is_holey(data_addr)) continue;
+                        maria_cycles += step;
+                        if (draw) {
+                            hpos = (uint8_t)(hpos + write_cells(lr, hpos, pal, mem_rd(data_addr)));
+                            if (m_cwidth) hpos = (uint8_t)(hpos + write_cells(lr, hpos, pal, mem_rd((uint16_t)(data_addr + 1))));
+                        }
+                    }
+                    continue;
+                }
+            } else {
+                const uint16_t base = (uint16_t)(graph_adr + (m_offset << 8));
+                if (mem_span(base, (uint32_t)width)) {
+                    if (!draw && !holey) {
+                        uint32_t n = (426 - maria_cycles + 2) / 3;
+                        if (n > (uint32_t)width) n = (uint32_t)width;
+                        maria_cycles += 3 * n;
+                        continue;
+                    }
+                    for (int x = 0; x < width; x++) {
+                        if (maria_cycles >= 426) break;
+                        const uint16_t data_addr = (uint16_t)(base + x);
+                        if (holey && is_holey(data_addr)) continue;
+                        maria_cycles += 3;
+                        if (draw) hpos = (uint8_t)(hpos + write_cells(lr, hpos, pal, mem_rd(data_addr)));
+                    }
+                    continue;
+                }
+            }
+            // the rest (a handler's register among them): every read as MAME makes it
             for (int x = 0; x < width; x++) {
                 if (maria_cycles >= 426) break;
                 if (ind) {
@@ -379,41 +512,22 @@ static A78_HOT void draw_scanline(void) {
     m_active_buffer ^= 1;
     if (!a78_draw) return;
     uint8_t *const lr = m_line_ram[m_active_buffer];
-    const int y = vpos() - A78_TOP;
+    const int y = dma_line() - A78_TOP;
     if (y >= 0 && y < A78_H) {
-        uint8_t *const out = s_pens;
         const uint8_t kill = m_color_kill ? 0x0f : 0xff;
-        switch (m_rm) {
-        case 0:
-        case 1:     // 160A, 160B
-            for (int i = 0; i < 160; i++) out[2 * i] = out[2 * i + 1] = m_maria_palette[lr[i]] & kill;
-            break;
-        case 2:     // 320B, 320D
-            for (int i = 0; i < 160; i++) {
-                const uint8_t p = lr[i];
-                out[2 * i] = m_maria_palette[(p & 0x10) | (p & 0x02) | ((p >> 3) & 1)] & kill;
-                out[2 * i + 1] = m_maria_palette[(p & 0x10) | ((p << 1) & 0x02) | ((p >> 2) & 1)] & kill;
-            }
-            break;
-        case 3:     // 320A, 320C
-            for (int i = 0; i < 160; i++) {
-                const uint8_t p = lr[i];
-                out[2 * i] = m_maria_palette[(p & 0x1c) | (p & 0x02)] & kill;
-                out[2 * i + 1] = m_maria_palette[(p & 0x1c) | ((p << 1) & 0x02)] & kill;
-            }
-            break;
-        }
-        if (a78_line) a78_line(y, out);
+        uint8_t colours[32];
+        for (int i = 0; i < 32; i++) colours[i] = m_maria_palette[i] & kill;
+        if (a78_line) a78_line(y, lr, colours, m_rm);
     }
     memset(lr, 0, 160);    // the buffer is cleared once shown
 }
 
-static void maria_interrupt(void) {
+static void maria_interrupt(int v) {
     if (m_wsync) {
         halt_cpu(0);
         m_wsync = false;
     }
-    const int frame_scanline = vpos() % (LINES + 1);
+    const int frame_scanline = v % (LINES + 1);
     if (frame_scanline == 16) m_vblank = 0x00;
     if (frame_scanline == LINES - 5) m_vblank = 0x80;
 }
@@ -428,7 +542,7 @@ static void dll_entry(void) {
 
 static void maria_startdma(int param) {
     (void)param;
-    const int frame_scanline = vpos() % (LINES + 1);
+    const int frame_scanline = dma_line() % (LINES + 1);
     if (frame_scanline == 16 && m_dmaon) {
         m_dll = m_dpp;     // end of vblank
         dll_entry();
@@ -525,8 +639,9 @@ static void scanline_tick(int param) {          // timer.cpp's scanline_tick, a7
     int next_vpos = 0;
     if (!s_scan_first) {
         const int v = vpos();
+        s_line = v;
         sched_timer_adjust(s_t_dma, cycles_to_time(7), 0, SCHED_NEVER);   // DMA begins 7 cycles after hblank
-        maria_interrupt();
+        maria_interrupt(v);
         if (v + 1 < LINES) next_vpos = v + 1;
         if (a78_poll && (v & 63) == 0) a78_poll();      // the plugin's lists, four times a frame
     }
