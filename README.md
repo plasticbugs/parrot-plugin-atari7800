@@ -52,6 +52,8 @@ cmake -B build -G Ninja \
 ninja -C build
 ```
 
+It runs the cart at 200 MHz. `-DA7800_CLOCK=150` builds it for 150 MHz, to compare.
+
 `test/a78/compare.sh GAME.a78 OUTDIR` runs a game in MAME 0.288 and in the plugin's 7800 on your computer and compares them frame by frame. It needs MAME's `a7800.zip` and the BIOS in the folder `A7800_BIOS` names.
 
 - docs/getting-started.md: installing the tools, and using the card
