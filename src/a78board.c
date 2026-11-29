@@ -1,5 +1,6 @@
 // license:BSD-3-Clause
-// copyright-holders:Dan Boris, Fabio Priuli, Mike Saarna, Robert Tuccitto, Olivier Galibert, Parrot Cart contributors
+// copyright-holders:Dan Boris, Fabio Priuli, Mike Saarna, Robert Tuccitto, Olivier Galibert, Curt Coder,
+//   Brad Oliver, Eric Smith, Juergen Buchmueller, Parrot Cart contributors
 //
 // a78board.c -- the Atari 7800 as MAME 0.288 runs it, on lib/sched. Each part
 // follows its MAME file, with the same names where it helps to read them
@@ -30,7 +31,9 @@
 
 a78_in_t a78_in = {0xFF, 0xF0, 0xFF};
 bool a78_draw;
-uint8_t a78_pix[A78_H][A78_W];
+void (*a78_poll)(void);
+void (*a78_line)(int y, const uint8_t *pens);
+static uint8_t s_pens[A78_W];
 uint8_t a78_tia[0x20];
 uint8_t a78_pokey[0x10];
 void (*a78_sound_tap)(unsigned reg, unsigned data);
@@ -42,7 +45,7 @@ uint8_t a78_riot_ram[0x80];         // $0480-$04FF, mirrored at $0580
 static a78_cart_t s_cart;
 static const uint8_t *s_rom;
 static const uint8_t *s_bios;       // 4 KB at $F000, or NULL
-static uint8_t s_cart_ram[0x4000];  // SuperGame RAM, or the mirrored RAM of type 8
+static uint8_t *s_cart_ram;         // SuperGame RAM, or the mirrored RAM of type 8 (A78_CART_RAM bytes)
 static uint8_t s_ff[64], s_zero[64], s_sink[64];
 static int s_bank;
 
@@ -94,7 +97,17 @@ void a78_wr(uint16_t a, uint8_t d) { mem_wr(a, d); }
 #define M_RDARG(a) mem_rd((uint16_t)(a))
 #define M_RDPC() mem_rd(C.PC)
 #define M_WR(a, v) mem_wr((uint16_t)(a), (uint8_t)(v))
+#if A78_SPLIT_OPS
+// MAME's two kinds of opcode: whole ones, and the partial ones that pick up an
+// instruction a timeslice stopped (m6502part.c). Faster, and 100 KB more.
 #include "m6502full.inc"
+#define RUN_OP(i) m6502_full[i]()
+#else
+// one kind: the partial ones, from their start (substate 0) as well
+#include "m6502part.inc"
+#define RUN_OP(i) m6502_partial[i]()
+void m6502_partial_run(int state) { m6502_partial[m6502_index(state)](); }
+#endif
 
 void m6502_init(void) {
     memset(&C, 0, sizeof C);
@@ -120,7 +133,7 @@ A78_HOT int m6502_run(int cycles) {
             C.PPC = C.NPC;
             C.inst_state = C.IR;
         }
-        m6502_full[m6502_index(C.inst_state)]();
+        RUN_OP(m6502_index(C.inst_state));
     }
     return C.slice - C.icount;
 }
@@ -368,7 +381,7 @@ static A78_HOT void draw_scanline(void) {
     uint8_t *const lr = m_line_ram[m_active_buffer];
     const int y = vpos() - A78_TOP;
     if (y >= 0 && y < A78_H) {
-        uint8_t *const out = a78_pix[y];
+        uint8_t *const out = s_pens;
         const uint8_t kill = m_color_kill ? 0x0f : 0xff;
         switch (m_rm) {
         case 0:
@@ -390,6 +403,7 @@ static A78_HOT void draw_scanline(void) {
             }
             break;
         }
+        if (a78_line) a78_line(y, out);
     }
     memset(lr, 0, 160);    // the buffer is cleared once shown
 }
@@ -514,6 +528,7 @@ static void scanline_tick(int param) {          // timer.cpp's scanline_tick, a7
         sched_timer_adjust(s_t_dma, cycles_to_time(7), 0, SCHED_NEVER);   // DMA begins 7 cycles after hblank
         maria_interrupt();
         if (v + 1 < LINES) next_vpos = v + 1;
+        if (a78_poll && (v & 63) == 0) a78_poll();      // the plugin's lists, four times a frame
     }
     s_scan_first = false;
     sched_timer_adjust(s_t_scan, time_until_pos(next_vpos), 0, SCHED_NEVER);
@@ -830,9 +845,12 @@ uint8_t a78_peek(uint16_t a) {
 }
 
 // ---- power on and reset ---------------------------------------------------------------------
-void a78_load(const a78_cart_t *cart, const uint8_t *rom, const uint8_t *bios) {
+bool a78_cart_has_ram(const a78_cart_t *cart) { return cart->type == A78_TYPE6 || cart->type == A78_TYPE8; }
+
+void a78_load(const a78_cart_t *cart, const uint8_t *rom, const uint8_t *bios, uint8_t *cart_ram) {
     s_cart = *cart;
     s_rom = rom;
+    s_cart_ram = cart_ram;
     s_bios = bios;
     memset(s_ff, 0xff, sizeof s_ff);
     pokey_polys();
@@ -843,7 +861,7 @@ void a78_reset(void) {
     memset(a78_ram1, 0, sizeof a78_ram1);
     memset(a78_ram2, 0, sizeof a78_ram2);
     memset(a78_riot_ram, 0, sizeof a78_riot_ram);
-    memset(s_cart_ram, 0, sizeof s_cart_ram);
+    if (s_cart_ram) memset(s_cart_ram, 0, A78_CART_RAM);
     memset(a78_tia, 0, sizeof a78_tia);
     memset(a78_pokey, 0, sizeof a78_pokey);
     sched_init();

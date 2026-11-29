@@ -17,7 +17,17 @@ set(BUILD_EPOCH 1795910400)
 set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
-add_executable(atari_7800 src/main.c)
+add_executable(atari_7800 src/main.c src/a78board.c src/m6502part.c src/a78cart.c src/a78cv.c src/a78snd.c
+               ${PARROTCART_DIR}/lib/scalen/scalen.c ${PARROTCART_DIR}/lib/arcade/arcscreen.c
+               ${PARROTCART_DIR}/lib/arcade/arclist.c)
+target_include_directories(atari_7800 PRIVATE src)
+# the 7800 itself, and the picture's loops, at full speed (docs: porting.md, "RAM");
+# the 6502's rare partial instructions and the start small
+set_source_files_properties(src/a78board.c PROPERTIES COMPILE_OPTIONS "-O2;-fno-data-sections")
+set_source_files_properties(src/a78cv.c ${PARROTCART_DIR}/lib/scalen/scalen.c
+                            ${PARROTCART_DIR}/lib/arcade/arcscreen.c
+                            PROPERTIES COMPILE_OPTIONS "-O3;-fno-data-sections")
+set_source_files_properties(src/m6502part.c src/a78cart.c PROPERTIES COMPILE_OPTIONS "-Os")
 parrotcart_frames(atari_7800 CONTROLLER2)   # a whole picture every TV frame: the frame kernel,
                                   # reading the console's controller 2 too (cvf_input2)
 

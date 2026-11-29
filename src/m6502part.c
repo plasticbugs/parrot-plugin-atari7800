@@ -6,6 +6,8 @@
 // and reach the memory through a78_rd and a78_wr.
 #include "m6502.h"
 
+#if A78_SPLIT_OPS     // (otherwise a78board.c has them, with its fast memory)
+
 uint8_t a78_rd(uint16_t a);
 void a78_wr(uint16_t a, uint8_t d);
 
@@ -19,3 +21,4 @@ void a78_wr(uint16_t a, uint8_t d);
 #include "m6502part.inc"
 
 void m6502_partial_run(int state) { m6502_partial[m6502_index(state)](); }
+#endif

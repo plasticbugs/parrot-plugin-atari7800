@@ -1,34 +1,50 @@
 # Atari 7800
 
-Plays Atari 7800 games on the ColecoVision.
+Plays Atari 7800 games on the ColecoVision. Press A on an `.a78` file in the cart's menu and the game starts.
 
 ## Controls
 
-- Stick, fire buttons and keypad: shown on the TV and counted as you press them
-- A USB game pad: works like the console's controller. The d-pad or left stick is the stick, B and A are the fire buttons, and X and Y are the keypad's \* and #. Its buttons and sticks show on the TV.
-- RESET, or both fire buttons and \* held for 2 seconds (Select and Start on a USB pad): back to the cart's menu
+- Stick: the 7800 joystick.
+- Left fire button: button 1. Right fire button: button 2. Games with one button take either.
+- Keypad 1 or #: Reset, which starts a game. 2 or \*: Select. 3: Pause.
+- Keypad 5 and 6: the left and right difficulty switches. Both start at A.
+- Controller 2, or a second USB pad: player 2.
+- A USB pad: the d-pad or left stick is the stick, B and A are buttons 1 and 2, + is Reset, - is Select, L or R is Pause.
+- RESET, or both fire buttons and \* held for 2 seconds: back to the cart's menu.
 
 ## What it needs
 
-- For game pads, you need a powered USB hub between them and the cart, because the cart can't power them.
-- It opens `.a78` files from the card. Press A on one in the card's folders to start it with that file.
-- Its files go in `/A7800` on the card.
+- Games as `.a78` files of up to 144 KB, anywhere on the card. Its folder is `/A7800`.
+- The 7800 BIOS isn't needed. With MAME's `7800.u7` (CRC-32 5d13730c) in `/A7800`, games start through it as on a real 7800.
+- For game pads, a powered USB hub between them and the cart.
+
+## How it differs from a real 7800
+
+- The picture is squeezed from 320 x 224 to 256 x 192, in the ColecoVision's 15 colours, two in each row of 8 pixels.
+- A picture that changes more than the console can take in a frame comes a few times a second instead. The game itself runs at full speed.
+- The TIA's two voices and the POKEY's four play as the console's three tones and noise, set once a frame. Sampled speech and sounds made by changing the volume quickly don't play.
+- There's no XM module, High Score Cartridge, light gun, paddle or trackball. Carts with a POKEY at $0450 and Versaboard carts don't run.
+
+When you go back to the menu, its bottom line shows how the game ran, for example `7800 30/s 0L 9.1ms 100%`: pictures a second, lists the console had to run twice, the time a 7800 frame took, and the game's speed.
 
 ## Credits
 
-- Parrot Cart plugin template and SDK, by the Parrot Cart contributors, MIT: <https://github.com/plasticbugs/parrot-plugin-template>
+- The Atari 7800 is MAME 0.288's a7800 driver in C, BSD 3-Clause: `a7800.cpp` and `maria.cpp` by Dan Boris, Fabio Priuli, Mike Saarna and Robert Tuccitto, the cart slot by Fabio Priuli, the 6502 by Olivier Galibert, the 6532 by Curt Coder, and parts of the POKEY by Brad Oliver, Eric Smith and Juergen Buchmueller: <https://github.com/mamedev/mame>
+- The types of carts whose headers are wrong come from MAME's a7800 software list, CC0.
+- MAME's scheduler, by Aaron Giles, in the kit's `lib/sched`, BSD 3-Clause.
+- Parrot Cart plugin template, SDK and `lib/`, by the Parrot Cart contributors, MIT: <https://github.com/plasticbugs/parrot-plugin-template>
 - TinyUSB, by Ha Thach and contributors, MIT: <https://github.com/hathach/tinyusb>
 - Raspberry Pi Pico SDK, BSD 3-Clause: <https://github.com/raspberrypi/pico-sdk>
 
-Source: put your repository's address here.
+Source: <https://github.com/plasticbugs/parrot-plugin-atari7800>
 
 ## License
 
-BSD-3-Clause. See LICENSE. THIRD-PARTY.md lists the parts that came from other projects.
+BSD-3-Clause. See LICENSE, and `src/LICENSE-MAME` for the parts from MAME. THIRD-PARTY.md lists the parts that came from other projects.
 
 ## Building
 
-Your code is in `src/main.c`, where it says YOUR CODE. To build `build/A7800.CVP`:
+To build `build/A7800.CVP`:
 
 ```sh
 cmake -B build -G Ninja \
@@ -36,8 +52,7 @@ cmake -B build -G Ninja \
 ninja -C build
 ```
 
+`test/a78/compare.sh GAME.a78 OUTDIR` runs a game in MAME 0.288 and in the plugin's 7800 on your computer and compares them frame by frame. It needs MAME's `a7800.zip` and the BIOS in the folder `A7800_BIOS` names.
+
 - docs/getting-started.md: installing the tools, and using the card
-- docs/features.md: the features and how to use them
-- docs/testing.md: `test/run.sh a7800 a7800-usb` tries it on a model of the console
-- docs/simulator.md: `sim/run.sh src` plays it in a window, with sound and controls
-- docs/release-checklist.md: what to check before you tag a release
+- docs/testing.md: the models, MAME and the speed bench (`test/bench.c`)

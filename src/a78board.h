@@ -11,7 +11,7 @@
 //   a78_reset();
 //   for (;;) {
 //       a78_in.joy = ...;          // the controls, as MAME's ports
-//       a78_draw = want_picture;   // Maria draws its lines into a78_pix only when asked
+//       a78_draw = want_picture;   // Maria's lines to a78_line only when asked
 //       a78_frame();               // to the next VBLANK start (MAME's frame_done)
 //   }
 #pragma once
@@ -38,6 +38,8 @@ typedef struct {
     int32_t base_rom;       // MAME's m_base_rom: 0x10000 - size
     bool pokey;             // a POKEY on the cart
     bool fixed;             // the type isn't what the header says (a78_cart_fix)
+    bool swap_halves;       // the file has each 16 KB's two halves the other way round (a78_cart_prepare)
+    bool xm;                // the header asks for the XM expansion (there's none: MAME 0.288 runs it without)
     uint16_t header_type;   // bytes 53 and 54 of the header
     uint8_t controller[2];  // bytes 55 and 56: 1 joystick, 2 light gun, 3 paddle ...
     char title[33];
@@ -55,8 +57,13 @@ extern a78_in_t a78_in;
 #define A78_W 320
 #define A78_H 224               // lines 27 to 250 (MAME's visible area)
 #define A78_TOP 27
-extern bool a78_draw;           // set before a78_frame(): Maria draws the frame's lines into a78_pix
-extern uint8_t a78_pix[A78_H][A78_W];   // the 7800's colour numbers (MAME's pens)
+extern bool a78_draw;           // set before a78_frame(): Maria makes the frame's lines
+// each line Maria makes (y 0-223, in order): 320 of the 7800's colour numbers (MAME's pens)
+extern void (*a78_line)(int y, const uint8_t *pens);
+
+// called at lines 0, 64, 128, 192 and 256 when set: the plugin's chance to
+// hand the console its next list in the middle of a long frame
+extern void (*a78_poll)(void);
 
 // ---- the sound chips' registers, for the sound -------------------------------------------
 extern uint8_t a78_tia[0x20];   // the TIA's registers as last written ($15-$1A: AUDC0-1, AUDF0-1, AUDV0-1)
@@ -66,8 +73,11 @@ extern void (*a78_sound_tap)(unsigned reg, unsigned data);
 
 // ---- the machine -------------------------------------------------------------------------
 // The cart's ROM (cart->size bytes) stays where it is; bios is 4 KB at $F000, or NULL: the
-// cart then starts as if the BIOS had passed it (INPTCTRL locked at $07).
-void a78_load(const a78_cart_t *cart, const uint8_t *rom, const uint8_t *bios);
+// cart then starts as if the BIOS had passed it (INPTCTRL locked at $07). cart_ram:
+// A78_CART_RAM bytes for a cart that has RAM (a78_cart_has_ram), or NULL.
+#define A78_CART_RAM 0x4000
+bool a78_cart_has_ram(const a78_cart_t *cart);
+void a78_load(const a78_cart_t *cart, const uint8_t *rom, const uint8_t *bios, uint8_t *cart_ram);
 void a78_reset(void);
 void a78_frame(void);           // to the next VBLANK start
 uint32_t a78_frames(void);      // frames done since power on

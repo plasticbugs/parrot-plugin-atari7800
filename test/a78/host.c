@@ -7,18 +7,28 @@
 //
 //   -nofix      the cart's type from its header only, as MAME reads an .a78 file
 //   -png DIR -pngevery N    the pictures as PNGs, 320 x 224
+//   -cv DIR -cvevery N      the plugin's side too: a list each frame, and what
+//                           the console shows as PNGs, 256 x 192
+//   (no -bios: the plugin's start, the BIOS skipped)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "a78board.h"
 #include "a78cart.h"
+#include "a78cv.h"
 #include "m6502.h"
 #include "mame_compare.h"
 #include "sched/sched.h"
 #include "../../src/a78pal.inc"
 
 static FILE *taps;
+static uint8_t frame_pix[A78_H][A78_W];
+static bool cv_on;
+static void host_line(int y, const uint8_t *pens) {
+    memcpy(frame_pix[y], pens, A78_W);
+    if (cv_on) a78cv_line(y, pens);
+}
 static uint32_t frames_done;
 
 static void sound_tap(unsigned reg, unsigned data) {
@@ -114,8 +124,8 @@ static void write_png(const char *path, int w, int h, const uint32_t *rgb) {
 
 int main(int argc, char **argv) {
     const char *cart_path = NULL, *bios_path = NULL, *dump_path = NULL, *pix_path = NULL, *script_path = NULL,
-               *taps_path = NULL, *png_dir = NULL;
-    int frames = 600, pixevery = 0, pngevery = 0;
+               *taps_path = NULL, *png_dir = NULL, *cv_dir = NULL;
+    int frames = 600, pixevery = 0, pngevery = 0, cvevery = 60;
     int nofix = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -131,6 +141,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "-png")) png_dir = v, i++;
         else if (!strcmp(a, "-pngevery")) pngevery = atoi(v), i++;
         else if (!strcmp(a, "-nofix")) nofix = 1;
+        else if (!strcmp(a, "-cv")) cv_dir = v, i++;
+        else if (!strcmp(a, "-cvevery")) cvevery = atoi(v), i++;
         else { fprintf(stderr, "a78host: what is %s?\n", a); return 2; }
     }
     if (!cart_path) { fprintf(stderr, "a78host: -cart GAME.a78\n"); return 2; }
@@ -157,17 +169,42 @@ int main(int argc, char **argv) {
     taps = taps_path ? fopen(taps_path, "w") : NULL;
     if (pix) mc_pix_rot(pix_path, 0, 0, 0);
     a78_sound_tap = sound_tap;
-    a78_load(&cart, file + 128, bios);
+    a78_cart_prepare(&cart, file + 128);
+    static uint8_t cart_ram[A78_CART_RAM];
+    a78_load(&cart, file + 128, bios, a78_cart_has_ram(&cart) ? cart_ram : NULL);
     a78_reset();
     static uint32_t rgb[A78_H * A78_W], last[A78_H * A78_W];
+    static uint8_t list[0x4000], shown[ARC_W * ARC_H];
+    static uint32_t cvrgb[ARC_W * ARC_H];
+    uint32_t cv_pictures = 0, cv_bytes = 0, cv_tmax = 0;
+    if (cv_dir) a78cv_init();
+    cv_on = cv_dir != NULL;
+    a78_line = host_line;
     unsigned p1 = 0, p2 = 0, fire = 0, cons = 0;
     for (uint32_t f = 1; f <= (uint32_t)frames; f++) {
         frames_done = f - 1;
         memcpy(last, rgb, sizeof rgb);
         a78_draw = true;
+        const bool picture = cv_dir && a78cv_want_picture();
+        if (picture) {
+            a78cv_begin();
+            cv_pictures++;
+        }
         a78_frame();
+        if (cv_dir) {
+            const size_t n = a78cv_list(list, cart.pokey);
+            cv_bytes += (uint32_t)n;
+            if (a78cv_screen.stats.t_max > cv_tmax) cv_tmax = a78cv_screen.stats.t_max;
+            if (cvevery && f % (uint32_t)cvevery == 0) {
+                arc_screen_shown(&a78cv_screen, shown);
+                for (int i = 0; i < ARC_W * ARC_H; i++) cvrgb[i] = arc_tms_rgb[shown[i] & 15];
+                char path[512];
+                snprintf(path, sizeof path, "%s/%05u.png", cv_dir, f);
+                write_png(path, ARC_W, ARC_H, cvrgb);
+            }
+        }
         for (int y = 0; y < A78_H; y++)
-            for (int x = 0; x < A78_W; x++) rgb[y * A78_W + x] = a78_palette[a78_pix[y][x]];
+            for (int x = 0; x < A78_W; x++) rgb[y * A78_W + x] = a78_palette[frame_pix[y][x]];
         // MAME's screen:pixels() in frame_done is the frame before's picture
         if (pix && pixevery && f % (uint32_t)pixevery == 0) mc_pix(pix, f, A78_W, A78_H, last);
         if (png_dir && pngevery && f % (uint32_t)pngevery == 0) {
@@ -212,6 +249,9 @@ int main(int argc, char **argv) {
             mc_u8(dump, v.ctrl_reg);
         }
     }
+    if (cv_dir)
+        fprintf(stderr, "a78host: %u pictures in %d frames, lists %u bytes on average, the longest %u cycles\n",
+                cv_pictures, frames, cv_bytes / (uint32_t)frames, cv_tmax);
     if (dump) fclose(dump);
     if (pix) fclose(pix);
     if (taps) fclose(taps);

@@ -12,9 +12,12 @@
 // Carts whose ROM isn't in MAME's list, with a header that gives the wrong
 // type: the common .a78 files of Activision's two carts, which use their own
 // banks (MAME 0.288 runs them as SuperGame carts, and they don't start).
-static const struct { uint32_t crc; uint8_t type; } a78_more[] = {
-    {0xaa265865, A78_ACTIVISION},   // Double Dragon (1989) (Activision)
-    {0x39a316aa, A78_ACTIVISION},   // Rampage (1989) (Activision)
+// These files have each 16 KB's halves the other way round from the dumps
+// MAME's list has (the 7800-devtools a7800 emulator reads them that way:
+// $4000 from $1A000, $A000 the bank's first half).
+static const struct { uint32_t crc; uint8_t type; bool swap; } a78_more[] = {
+    {0xaa265865, A78_ACTIVISION, true},     // Double Dragon (1989) (Activision)
+    {0x39a316aa, A78_ACTIVISION, true},     // Rampage (1989) (Activision)
 };
 
 uint32_t a78_crc32(uint32_t crc, const uint8_t *p, size_t n) {
@@ -75,7 +78,7 @@ const char *a78_cart_header(const uint8_t head[128], size_t file_size, a78_cart_
     else if ((mapper & 0x0080) == 0x0080)
         type = A78_TYPE8;
     set_type(c, type);
-    if (head[63]) return "THE XM MODULE ISN'T MADE";
+    c->xm = head[63] != 0;      // MAME only says so ("This cart requires XBoarD / XM expansion") and runs it
     if (len == 0 || len > 0x40000) return "THE ROM IS TOO BIG";
     c->size = len;
     // rom_alloc's helpers
@@ -100,19 +103,31 @@ static bool type_fits(const a78_cart_t *c) {
 
 bool a78_cart_fix(a78_cart_t *c, uint32_t crc) {
     int type = -1;
+    bool swap = false;
     for (size_t i = 0; i < sizeof a78_list / sizeof a78_list[0]; i++)
         if (a78_list[i].crc == crc) type = a78_list[i].type;
     for (size_t i = 0; i < sizeof a78_more / sizeof a78_more[0]; i++)
-        if (a78_more[i].crc == crc) type = a78_more[i].type;
-    if (type < 0 || type == c->type) return false;
+        if (a78_more[i].crc == crc) type = a78_more[i].type, swap = a78_more[i].swap;
+    if (type < 0 || (type == c->type && !swap)) return false;
     const int old = c->type;
     set_type(c, type);
     if (!type_fits(c)) {
         set_type(c, old);
         return false;
     }
+    c->swap_halves = swap;
     c->fixed = true;
     return true;
+}
+
+void a78_cart_prepare(const a78_cart_t *c, uint8_t *rom) {
+    if (!c->swap_halves) return;
+    for (uint32_t at = 0; at + 0x4000 <= c->size; at += 0x4000)
+        for (uint32_t i = 0; i < 0x2000; i++) {
+            const uint8_t t = rom[at + i];
+            rom[at + i] = rom[at + 0x2000 + i];
+            rom[at + 0x2000 + i] = t;
+        }
 }
 
 // for a78_load: false if the type can't run this ROM (MAME would read past it)
