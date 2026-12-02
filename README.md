@@ -39,6 +39,8 @@ When you go back to the menu, its bottom line shows how the game ran, for exampl
 
 Source: <https://github.com/plasticbugs/parrot-plugin-atari7800>
 
+Atari 7800 is a trademark of its owner. This plugin isn't made or approved by them.
+
 ## License
 
 BSD-3-Clause. See LICENSE, and `src/LICENSE-MAME` for the parts from MAME. THIRD-PARTY.md lists the parts that came from other projects.
