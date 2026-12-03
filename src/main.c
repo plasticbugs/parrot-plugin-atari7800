@@ -16,7 +16,8 @@
 // game), 2 or * is Select, 3 is Pause, 5 and 6 flip the left and right
 // difficulty switches. Controller 2, USB pad 2 and USB pad 1's right stick
 // are player 2's stick. A USB pad's + is Reset, - is Select and a shoulder
-// button is Pause.
+// button is Pause. - held and R pressed makes a pad player 2's, - and L
+// player 1's, and the other one the other's (cvplayers.h).
 #include <stdio.h>
 #include <string.h>
 
@@ -29,6 +30,7 @@
 #include "cvdiag.h"
 #include "cvframes.h"
 #include "cvinput.h"
+#include "cvplayers.h"
 #include "cvsd.h"
 #include "cvusb.h"
 #include "gbkernel.h"
@@ -152,12 +154,14 @@ static void game_load(void) {
 
 // ---- the controls -----------------------------------------------------------------------
 static cvin_t in;
+static cvplayers_t players;         // which player each USB pad is
 static uint8_t difficulty = 0xc0;   // both A, as MAME starts
 
 static void controls(void) {
     uint8_t joy, fire, key;
     cvf_input(&joy, &fire, &key);
     cvin_frame(&in, joy, fire, key);
+    in.pad = players.swap;
     cvin_update(&in);
     const uint8_t h = in.held;
     uint8_t sticks = 0xff, buttons = 0xf0, console = 0xff;
@@ -174,21 +178,24 @@ static void controls(void) {
     const int pressed = cvin_key(&in);
     if (pressed == 5) difficulty ^= 0x40;
     if (pressed == 6) difficulty ^= 0x80;
-    gamepad_t p;
-    uint8_t rstick = 0;     // USB pad 1's right stick, past 40%: the 7800's second stick (Robotron 2084)
-    if (cvusb_pad(0, &p)) {
+    // player 2: controller 2 (low = pressed: bits 0-3 up, right, down, left), a USB pad and
+    // player 1's pad's right stick, past 40%: the 7800's second stick (Robotron 2084)
+    cvf_input2(&joy, &fire, &key);
+    uint8_t p2 = (uint8_t)(~joy & 0x0f), f2 = (uint8_t)(~fire & 3);
+    for (int n = 0; n < 2; n++) {
+        gamepad_t p;
+        if (!cvusb_pad(n, &p)) continue;
+        const int who = cvplayers_pad(&players, n, &p);
         if (p.buttons & GP_PLUS) console &= (uint8_t)~0x01;
         if (p.buttons & GP_MINUS) console &= (uint8_t)~0x02;
         if (p.buttons & (GP_L | GP_R)) console &= (uint8_t)~0x08;
-        rstick = (uint8_t)((p.ry > 819 ? 1 : 0) | (p.rx > 819 ? 2 : 0) | (p.ry < -819 ? 4 : 0) | (p.rx < -819 ? 8 : 0));
-    }
-    // player 2: controller 2 (low = pressed: bits 0-3 up, right, down, left) and USB pad 2
-    cvf_input2(&joy, &fire, &key);
-    uint8_t p2 = (uint8_t)((~joy & 0x0f) | rstick), f2 = (uint8_t)(~fire & 3);
-    if (cvusb_pad(1, &p)) {
-        const uint32_t d = cvusb_pad_dirs(&p);
-        p2 |= (uint8_t)((d & GP_UP ? 1 : 0) | (d & GP_RIGHT ? 2 : 0) | (d & GP_DOWN ? 4 : 0) | (d & GP_LEFT ? 8 : 0));
-        f2 |= (uint8_t)((p.buttons & GP_SOUTH ? 1 : 0) | (p.buttons & GP_EAST ? 2 : 0));
+        if (who) {
+            const uint32_t d = cvusb_pad_dirs(&p);
+            p2 |= (uint8_t)((d & GP_UP ? 1 : 0) | (d & GP_RIGHT ? 2 : 0) | (d & GP_DOWN ? 4 : 0) | (d & GP_LEFT ? 8 : 0));
+            f2 |= (uint8_t)((p.buttons & GP_SOUTH ? 1 : 0) | (p.buttons & GP_EAST ? 2 : 0));
+        } else {
+            p2 |= (uint8_t)((p.ry > 819 ? 1 : 0) | (p.rx > 819 ? 2 : 0) | (p.ry < -819 ? 4 : 0) | (p.rx < -819 ? 8 : 0));
+        }
     }
     if (p2 & 1) sticks &= (uint8_t)~0x01;
     if (p2 & 4) sticks &= (uint8_t)~0x02;
