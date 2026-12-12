@@ -41,13 +41,9 @@ parrotcart_frames(atari_7800 CONTROLLER2)   # a whole picture every TV frame: th
 # To add one later, add its word here and its code to src/main.c.
 cvcart_features(atari_7800 PADS CARD)
 
-# The USB host (core 0 only) built for size: at the plugin's -O3 it no longer
-# fits the RAM the 7800's buffers leave. The pads' 1 ms polling doesn't need
-# the speed.
-file(GLOB_RECURSE A7800_USB_SOURCES ${PARROTCART_SDK}/sdk/tinyusb/src/*.c)
-set_source_files_properties(${A7800_USB_SOURCES} ${PARROTCART_SDK}/sdk/cvpad.c ${PARROTCART_SDK}/sdk/hidpad.c
-                            ${PARROTCART_SDK}/sdk/swpro.c ${PARROTCART_SDK}/sdk/xinput.c
-                            PROPERTIES COMPILE_OPTIONS "-Os")
+# The USB host (core 0 only) is built for size by the SDK (CVUSB_OPTIMIZE,
+# sdk/firmware/revc/sdk/cvplugin.cmake): at the plugin's -O3 it no longer
+# fits the RAM the 7800's buffers leave.
 
 # 200 MHz (sdk/firmware/revc/sdk/CLOCK.md): the 7800 and its picture need a
 # third more time than 150 gives. -DA7800_CLOCK=150 builds one to compare.
@@ -55,7 +51,7 @@ set(A7800_CLOCK 200 CACHE STRING "the cart's clock for this plugin, 150 or 200 M
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(atari_7800 ID parrotcart.atari7800 NAME "Atari 7800" VERSION 0.2.0 BY "Parrot Cart"
+cvcart_plugin(atari_7800 ID parrotcart.atari7800 NAME "Atari 7800" VERSION 0.2.1 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE A7800.CVP
               HOME /A7800 OPENS .a78 FILE_ICON src/file_icon.txt
               CLOCK ${A7800_CLOCK})
