@@ -16,7 +16,7 @@ Plays Atari 7800 games on the ColecoVision. Press A on an `.a78` file in the car
 ## What it needs
 
 - Games as `.a78` files of up to 144 KB, anywhere on the card. Its folder is `/A7800`.
-- The 7800 BIOS isn't needed. With MAME's `7800.u7` (CRC-32 5d13730c) in `/A7800`, games start through it as on a real 7800.
+- The 7800 BIOS isn't needed. With MAME's `7800.u7` (CRC-32 5d13730c) in `/BIOS` or `/A7800`, games start through it as on a real 7800.
 - For game pads, a powered USB hub between them and the cart.
 
 ## How it differs from a real 7800

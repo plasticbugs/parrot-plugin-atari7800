@@ -106,11 +106,12 @@ static bool read_bytes(uint8_t *to, uint32_t n) {
     return true;
 }
 
-// the BIOS, if it's on the card (MAME's 7800.u7, CRC-32 5d13730c): the 7800
-// starts with it as a real one does. Without it the cart starts as if the
-// BIOS had passed it.
+// the BIOS, if it's on the card (MAME's 7800.u7, CRC-32 5d13730c), in /BIOS
+// or else /A7800: the 7800 starts with it as a real one does. Without it the
+// cart starts as if the BIOS had passed it.
 static bool bios_load(void) {
-    static const char *const names[] = {"/A7800/7800.u7", "/A7800/7800 BIOS (U).rom", "/A7800/BIOS.ROM"};
+    static const char *const names[] = {"/BIOS/7800.u7", "/BIOS/7800 BIOS (U).rom", "/BIOS/BIOS.ROM",
+                                        "/A7800/7800.u7", "/A7800/7800 BIOS (U).rom", "/A7800/BIOS.ROM"};
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         fs_file_t f;
         if (fs_find(&fs, names[i], &f) != FS_OK || f.is_dir || f.size != sizeof bios) continue;
