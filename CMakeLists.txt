@@ -51,7 +51,7 @@ set(A7800_CLOCK 200 CACHE STRING "the cart's clock for this plugin, 150 or 200 M
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(atari_7800 ID parrotcart.atari7800 NAME "Atari 7800" VERSION 0.2.1 BY "Parrot Cart"
+cvcart_plugin(atari_7800 ID parrotcart.atari7800 NAME "Atari 7800" VERSION 0.2.2 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE A7800.CVP
               HOME /A7800 OPENS .a78 FILE_ICON src/file_icon.txt
               CLOCK ${A7800_CLOCK})
